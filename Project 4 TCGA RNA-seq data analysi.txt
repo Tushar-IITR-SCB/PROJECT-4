@@ -1,0 +1,180 @@
+Project 4: TCGA RNA-seq data analysis
+=====================================
+
+Goal
+----
+The goal of this project is to visualize the expression profile of a single
+gene of interest (NKX2-1) in Lung Adenocarcinoma (LUAD) samples from TCGA.
+We compare NKX2-1 expression between:
+
+- Primary Tumor (PT)
+- Solid Tissue Normal (STN)
+
+Expression values are taken from RNA-seq TPM values and transformed to
+log2(TPM + 1). The final result is a boxplot comparing PT vs STN.
+
+Data
+----
+The following files are required in the working directory:
+
+1. gdc_sample_sheet.tsv        # sample metadata / sample sheet
+2. tcga_data.tar.gz            # tar archive containing RNA-seq expression files
+   (each sample has its own folder named by File.ID and contains an
+    "rna_seq.augmented_star_gene_counts.tsv" file)
+
+These files are obtained from the figshare link given in the project
+description.
+
+Software requirements
+---------------------
+- R (version 3.x or higher)
+- RStudio (optional but recommended)
+- Base R functions only (no extra packages required)
+
+Folder setup
+------------
+1. Create a project folder (for example):
+   C:/Users/<user>/OneDrive/Desktop/M.Tech/COMPUTER PROGRAMING/project/prj 4/4
+
+2. Place the following files into this folder:
+   - gdc_sample_sheet.tsv
+   - tcga_data.tar.gz
+
+3. Set the working directory in R to this folder, e.g.:
+
+   setwd("C:/Users/<user>/OneDrive/Desktop/M.Tech/COMPUTER PROGRAMING/project/prj 4/4")
+
+R script overview
+-----------------
+
+1) Set working directory and extract RNA-seq archive
+----------------------------------------------------
+The script starts by moving into the project folder and extracting
+the RNA-seq archive:
+
+   setwd("C:/Users/....../project/prj 4/4")
+   untar("tcga_data.tar.gz")
+
+After this step, the folder should contain many subfolders, one per
+sample (folder name = File.ID).
+
+2) Read sample metadata and select tumor + normal samples
+---------------------------------------------------------
+The metadata (sample sheet) is read and only the biopsy types of interest
+are kept:
+
+   meta <- read.delim("gdc_sample_sheet.tsv", stringsAsFactors = FALSE)
+
+   keep_sample_types <- c("Primary Tumor", "Solid Tissue Normal")
+   meta_subset <- meta[meta$Sample.Type %in% keep_sample_types, ]
+
+Each row corresponds to a file and a sample. To link metadata to folders,
+we copy File.ID into a new column:
+
+   meta_subset$FolderName <- meta_subset$File.ID
+
+3) Restrict to STAR augmented gene count files
+----------------------------------------------
+We only want the RNA-seq gene count files produced by STAR:
+
+   is_star_rna <- grepl("rna_seq\\.augmented_star_gene_counts\\.tsv$",
+                        meta_subset$File.Name)
+   meta_rna <- meta_subset[is_star_rna, ]
+
+Now, meta_rna contains only the samples with the correct RNA-seq file.
+
+4) Function to obtain TPM for NKX2-1 from a single sample
+---------------------------------------------------------
+A helper function `get_tpm_for_gene()` is defined:
+
+   get_tpm_for_gene <- function(folder_path, gene_symbol = "NKX2-1") {
+     # 1. Find the STAR gene count file inside the sample folder
+     # 2. Read the file line-by-line
+     # 3. Locate the header line (starts with "gene_id")
+     # 4. Convert subsequent lines into a data.frame
+     # 5. Select the row where gene_name == gene_symbol
+     # 6. Extract the value from "tpm_unstranded" and return as numeric
+     # 7. If anything fails (missing file, missing gene, etc.) return NA
+   }
+
+Key points:
+- The function searches only inside the given folder (which is named by
+  File.ID).
+- All parsing is done manually using readLines() and string splitting,
+  because some files contain additional comments before the header.
+- If NKX2-1 is not found or the structure is unexpected, the function
+  returns NA_real_.
+
+5) Compute TPM for NKX2-1 across all samples
+--------------------------------------------
+We apply `get_tpm_for_gene()` to every sample in meta_rna:
+
+   meta_rna$NKX2_1_TPM <- sapply(
+     meta_rna$FolderName,
+     function(f) get_tpm_for_gene(f, gene_symbol = "NKX2-1")
+   )
+
+This adds a new column NKX2_1_TPM containing the TPM value of NKX2-1
+for each sample (or NA if not available).
+
+6) Clean data and transform to log2(TPM + 1)
+--------------------------------------------
+Samples where TPM could not be computed are removed:
+
+   meta_clean <- meta_rna[!is.na(meta_rna$NKX2_1_TPM), ]
+
+Then the expression is transformed:
+
+   meta_clean$NKX2_1_log2_TPM <- log2(meta_clean$NKX2_1_TPM + 1)
+
+This is exactly the measure requested in the project description.
+
+7) Plot NKX2-1 expression: Primary Tumor vs Solid Tissue Normal
+---------------------------------------------------------------
+Finally, a boxplot is drawn comparing PT vs STN:
+
+   boxplot(
+     NKX2_1_log2_TPM ~ Sample.Type,
+     data = meta_clean,
+     main = "TCGA-LUAD: NKX2-1 expression",
+     xlab = "Sample type",
+     ylab = "log2(TPM + 1)",
+     col  = c("blue", "pink")
+   )
+
+- The X-axis shows the two sample types:
+  "Primary Tumor" and "Solid Tissue Normal".
+- The Y-axis shows log2(TPM + 1) for NKX2-1.
+- This matches the example boxplot in the project PDF.
+
+How to run the analysis
+-----------------------
+1. Start R or RStudio.
+2. Set the working directory to the project folder:
+
+   setwd("C:/Users/....../project/prj 4/4")
+
+3. Source or paste the complete R script (including the function
+   and all steps above) and run it.
+4. After the last `boxplot()` call, the plot should appear in the
+   Plots pane (in RStudio) or in a new graphics window in base R.
+
+Troubleshooting
+---------------
+- If `meta <- read.delim(...)` fails, check that `gdc_sample_sheet.tsv`
+  is in the working directory.
+- If many NKX2_1_TPM values are NA, inspect one of the
+  "rna_seq.augmented_star_gene_counts.tsv" files to confirm that:
+  - It contains a "gene_name" column
+  - The gene symbol "NKX2-1" is present
+  - There is a "tpm_unstranded" column.
+- If no boxplot appears, verify that:
+  - `nrow(meta_clean) > 0`
+  - `table(meta_clean$Sample.Type)` shows both "Primary Tumor"
+    and "Solid Tissue Normal".
+
+End of README
+-------------
+This README describes how the provided R code loads the data,
+extracts NKX2-1 expression, transforms it, and generates a boxplot
+comparing Primary Tumor and Solid Tissue Normal LUAD samples.
